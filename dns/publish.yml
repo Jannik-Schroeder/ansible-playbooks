@@ -1,0 +1,44 @@
+---
+- name: Publish enrolled DNS zones
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  tasks:
+    - name: Validate publication settings
+      ansible.builtin.assert:
+        that:
+          - dns_operation in ['deploy', 'refresh']
+          - dns_zone_names is sequence and dns_zone_names is not string
+          - dns_zone_names | length > 0
+          - dns_zone_names | unique | length == dns_zone_names | length
+          - dns_zone_names | reject('match', '^[a-z0-9][a-z0-9.-]*$') | list | length == 0
+          - dns_zone_directory is string and dns_zone_directory.startswith('/')
+          - dns_transport is sequence and dns_transport is not string
+          - dns_transport | length > 0
+    - name: Inspect zone files
+      ansible.builtin.stat:
+        path: "{{ dns_zone_directory }}/{{ item }}.zone"
+        follow: false
+        get_checksum: false
+        get_mime: false
+      loop: "{{ dns_zone_names }}"
+      register: zone_files
+    - name: Require a regular file for each enrolled zone
+      ansible.builtin.assert:
+        that:
+          - item.stat.isreg | default(false)
+      loop: "{{ zone_files.results }}"
+      loop_control:
+        label: "{{ item.item }}"
+    - name: Check every zone before starting publication
+      ansible.builtin.command:
+        argv: [named-checkzone, "-i", none, "{{ item }}.", "{{ dns_zone_directory }}/{{ item }}.zone"]
+      check_mode: false
+      changed_when: false
+      loop: "{{ dns_zone_names }}"
+    - name: Publish each zone in order
+      ansible.builtin.include_tasks: publish-one.yml
+      loop: "{{ dns_zone_names }}"
+      loop_control:
+        loop_var: zone
+      when: not ansible_check_mode

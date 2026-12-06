@@ -1,0 +1,10 @@
+---
+- name: "Submit {{ zone }} to the configured publisher"
+  ansible.builtin.command:
+    argv: "{{ ['/bin/sh', '-ec', 'file=$1; shift; exec \"$@\" < \"$file\"', 'dns-publish', dns_zone_directory + '/' + zone + '.zone'] + dns_transport + [dns_operation + ' ' + zone] }}"
+  register: publication
+  changed_when: false
+
+- name: "Report confirmation for {{ zone }}"
+  ansible.builtin.debug:
+    var: publication.stdout_lines
